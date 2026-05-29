@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CYBERNETIC AUDIO SYNTHESIZER TERMINAL</title>
+    <style>
+        :root {
+            --neon-green: #00ff66;
+            --dark-bg: #050b05;
+            --terminal-glow: rgba(0, 255, 102, 0.15);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+
+        body {
+            background-color: var(--dark-bg);
+            color: var(--neon-green);
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* 매트릭스 디지털 비 배경 Canvas */
+        #matrix-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            opacity: 0.25;
+        }
+
+        /* 메인 오디오 터미널 인터페이스 */
+        .terminal-container {
+            position: relative;
+            z-index: 10;
+            width: 90vw;
+            max-width: 1000px;
+            height: 80vh;
+            background: rgba(5, 15, 5, 0.85);
+            border: 2px solid var(--neon-green);
+            border-radius: 8px;
+            box-shadow: 0 0 20px var(--terminal-glow), inset 0 0 15px var(--terminal-glow);
+            display: grid;
+            grid-template-rows: 40px 1fr 120px;
+            overflow: hidden;
+            backdrop-filter: blur(5px);
+        }
+
+        /* 상단 바 */
+        .terminal-header {
+            background: rgba(0, 255, 102, 0.1);
+            border-bottom: 1px solid var(--neon-green);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+            font-weight: bold;
+            letter-spacing: 2px;
+            text-shadow: 0 0 5px var(--neon-green);
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            background-color: var(--neon-green);
+            border-radius: 50%;
+            animation: blink 1s infinite;
+        }
+
+        /* 메인 대시보드 (시각화 영역 + 컨트롤러) */
+        .terminal-main {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            border-bottom: 1px solid var(--neon-green);
+        }
+
+        .visualizer-area {
+            position: relative;
+            border-right: 1px solid var(--neon-green);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #visualizer-canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        .control-panel {
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            background: rgba(0, 0, 0, 0.3);
+            overflow-y: auto;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .control-group label {
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        /* 커스텀 슬라이더 */
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: rgba(0, 255, 102, 0.2);
+            height: 6px;
+            outline: none;
+            border: 1px solid var(--neon-green);
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 18px;
+            background: var(--neon-green);
+            cursor: pointer;
+            box-shadow: 0 0 8px var(--neon-green);
+        }
+
+        /* 패드 그리드건 (가상 악기) */
+        .pad-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            margin-top: auto;
+        }
+
+        .pad {
+            background: rgba(0, 255, 102, 0.05);
+            border: 1px solid var(--neon-green);
+            height: 50px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.1s;
+        }
+
+        .pad:active, .pad.active {
+            background: var(--neon-green);
+            color: var(--dark-bg);
+            box-shadow: 0 0 15px var(--neon-green);
+            font-weight: bold;
+        }
+
+        /* 하단 로그 뷰어 */
+        .terminal-footer {
+            padding: 10px 20px;
+            font-size: 0.85rem;
+            overflow-y: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            background: rgba(0,0,0,0.5);
+        }
+
+        .log-line {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            animation: type 0.5s ease-out;
+        }
+
+        .click-prompt {
+            position: absolute;
+            font-size: 1.5rem;
+            text-shadow: 0 0 10px var(--neon-green);
+            pointer-events: none;
+            animation: pulse 2s infinite;
+            text-align: center;
+            z-index: 100;
+        }
+
+        /* 애니메이션 */
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 0.8; }
+            50% { transform: scale(1.05); opacity: 1; }
+        }
+        @keyframes type {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="click-prompt" id="prompt">== CLICK TO INITIALIZE CORE SYSTEM ==</div>
+
+    <canvas id="matrix-canvas"></canvas>
+
+    <div class="terminal-container">
+        <header class="terminal-header">
+            <span>CORE_OS_V4.83 // AUDIO_SYNTH</span>
+            <div class="status-dot"></div>
+        </header>
+
+        <main class="terminal-main">
+            <section class="visualizer-area">
+                <canvas id="visualizer-canvas"></canvas>
+            </section>
+
+            <section class="control-panel">
+                <div class="control-group">
+                    <label>Master Volume</label>
+                    <input type="range" id="vol-control" min="0" max="1" step="0.01" value="0.5">
+                </div>
+                <div class="control-group">
+                    <label>Filter Cutoff (Hz)</label>
+                    <input type="range" id="filter-control" min="200" max="5000" step="10" value="1500">
+                </div>
+                <div class="control-group">
+                    <label>Synth Decay</label>
+                    <input type="range" id="decay-control" min="0.1" max="2" step="0.1" value="0.5">
+                </div>
+
+                <div class="pad-grid">
+                    <div class="pad" data-note="261.63">C4</div>
+                    <div class="pad" data-note="293.66">D4</div>
+                    <div class="pad" data-note="329.63">E4</div>
+                    <div class="pad" data-note="349.23">F4</div>
+                    <div class="pad" data-note="392.00">G4</div>
+                    <div class="pad" data-note="440.00">A4</div>
+                    <div class="pad" data-note="493.88">B4</div>
+                    <div class="pad" data-note="523.25">C5</div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="terminal-footer" id="log-container">
+            <div class="log-line">> System idle. Awaiting user initialization...</div>
+        </footer>
+    </div>
+
+    <script>
+        // --- 1. 전역 변수 및 초기화 설정 ---
+        let audioCtx = null;
+        let analyser = null;
+        let masterGain = null;
+        let biquadFilter = null;
+        let isInitialized = false;
+
+        const matrixCanvas = document.getElementById('matrix-canvas');
+        const matrixCtx = matrixCanvas.getContext('2d');
+        const visualizerCanvas = document.getElementById('visualizer-canvas');
+        const visualizerCtx = visualizerCanvas.getContext('2d');
+        const logContainer = document.getElementById('log-container');
+
+        // 창 크기 맞춤
+        function resizeCanvases() {
+            matrixCanvas.width = window.innerWidth;
+            matrixCanvas.height = window.innerHeight;
+            visualizerCanvas.width = visualizerCanvas.parentElement.clientWidth;
+            visualizerCanvas.height = visualizerCanvas.parentElement.clientHeight;
+        }
+        window.addEventListener('resize', resizeCanvases);
+        resizeCanvases();
+
+        // --- 2. 매트릭스 디지털 레인 효과 (Canvas 2D 기하학 연산) ---
+        const katakana = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ1234567890ABCDEF';
+        const alphabet = katakana.split('');
+        const fontSize = 16;
+        const columns = matrixCanvas.width / fontSize;
+        const rainDrops = Array(Math.floor(columns)).fill(1);
+
+        function drawMatrix() {
+            matrixCtx.fillStyle = 'rgba(5, 11, 5, 0.05)';
+            matrixCtx.fillRect(0, 0, matrixCanvas.width, matrixCanvas.height);
+            matrixCtx.fillStyle = '#0f0';
+            matrixCtx.font = fontSize + 'px monospace';
+
+            for (let i = 0; i < rainDrops.length; i++) {
+                const text = alphabet[Math.floor(Math.random() * alphabet.length)];
+                matrixCtx.fillText(text, i * fontSize, rainDrops[i] * fontSize);
+                if (rainDrops[i] * fontSize > matrixCanvas.height && Math.random() > 0.975) {
+                    rainDrops[i] = 0;
+                }
+                rainDrops[i]++;
+            }
+        }
+
+        // --- 3. 실시간 Web Audio API 시스템 구축 ---
+        function initAudio() {
+            // 브라우저 오디오 컨텍스트 보안 정책 우회 및 생성
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            analyser = audioCtx.createAnalyser();
+            masterGain = audioCtx.createGain();
+            biquadFilter = audioCtx.createBiquadFilter();
+
+            // 오디오 노드 라우팅 트리 연결: OSC -> FILTER -> GAIN -> ANALYSER -> SPEAKERS
+            biquadFilter.connect(masterGain);
+            masterGain.connect(analyser);
+            analyser.connect(audioCtx.destination);
+
+            // 초기 필터 세팅
+            biquadFilter.type = 'lowpass';
+            biquadFilter.frequency.setValueAtTime(document.getElementById('filter-control').value, audioCtx.currentTime);
+            masterGain.gain.setValueAtTime(document.getElementById('vol-control').value, audioCtx.currentTime);
+
+            analyser.fftSize = 256; 
+            isInitialized = true;
+            
+            document.getElementById('prompt').style.display = 'none';
+            addLog("System Web Audio Core initialized. Frequency Analyzer Ready.");
+            
+            drawVisualizer();
+        }
+
+        // --- 4. 수학적 삼각함수 기반 오디오 시각화 (Cyber Waveform) ---
+        const bufferLength = 128; // analyser.frequencyBinCount
+        const dataArray = new Uint8Array(bufferLength);
+
+        function drawVisualizer() {
+            requestAnimationFrame(drawVisualizer);
+            if (!isInitialized) return;
+
+            analyser.getByteFrequencyData(dataArray);
+            
+            // 캔버스 클리어 및 그리드 드로잉
+            visualizerCtx.fillStyle = 'rgba(5, 15, 5, 0.2)';
+            visualizerCtx.fillRect(0, 0, visualizerCanvas.width, visualizerCanvas.height);
+
+            const centerX = visualizerCanvas.width / 2;
+            const centerY = visualizerCanvas.height / 2;
+            
+            // 주파수 데이터를 기반으로 원형 사이버 회로망 형태 시각화
+            visualizerCtx.beginPath();
+            for (let i = 0; i < bufferLength; i++) {
+                const value = dataArray[i];
+                const percent = value / 255;
+                const angle = (i / bufferLength) * Math.PI * 2;
+                const radius = 60 + (percent * 100);
+                
+                const x = centerX + Math.cos(angle) * radius;
+                const y = centerY + Math.sin(angle) * radius;
+
+                if (i === 0) visualizerCtx.moveTo(x, y);
+                else visualizerCtx.lineTo(x, y);
+            }
+            visualizerCtx.closePath();
+            visualizerCtx.strokeStyle = `rgba(0, 255, 102, 0.8)`;
+            visualizerCtx.lineWidth = 2;
+            visualizerCtx.stroke();
+
+            // 추가적인 중앙 매트릭스 펄스 링
+            visualizerCtx.beginPath();
+            visualizerCtx.arc(centerX, centerY, 40, 0, Math.PI * 2);
+            visualizerCtx.strokeStyle = `rgba(0, 255, 102, ${dataArray[10]/255})`;
+            visualizerCtx.lineWidth = dataArray[10] * 0.05;
+            visualizerCtx.stroke();
+        }
+
+        // --- 5. 가상 신시사이저 소리 합성 (Oscillator Node 트리거) ---
+        function playNote(frequency) {
+            if (!isInitialized) return;
+
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            // 복합 배음 합성 (사각파 사용으로 복고풍 사이버 사운드 연출)
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(frequency, now);
+
+            // 주파수 변조 변위(LFO 효과 모방)
+            osc.frequency.exponentialRampToValueAtTime(frequency * 0.98, now + 0.1);
+
+            // ADSR 인벨롭 중 Decay/Release 제어 코드
+            const decay = parseFloat(document.getElementById('decay-control').value);
+            gainNode.gain.setValueAtTime(0.3, now);
+            gainNode.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+
+            // 노드 라우팅 연결
+            osc.connect(gainNode);
+            gainNode.connect(biquadFilter);
+
+            osc.start(now);
+            osc.stop(now + decay);
+
+            addLog(`Hertz Matrix Triggered: ${frequency}Hz | Route: OSC -> FILTER -> OUT`);
+        }
+
+        // --- 6. 실시간 터미널 실시간 시스템 로그 출력 엔진 ---
+        function addLog(text) {
+            const line = document.createElement('div');
+            line.className = 'log-line';
+            line.innerText = `> ${new Date().toISOString().split('T')[1].slice(0, 8)} [SYS_INFO] ${text}`;
+            logContainer.appendChild(line);
+            
+            if (logContainer.childNodes.length > 5) {
+                logContainer.removeChild(logContainer.firstChild);
+            }
+        }
+
+        // --- 7. 이벤트 리스너 인터페이스 핸들러 ---
+        window.addEventListener('click', () => {
+            if (!isInitialized) initAudio();
+        });
+
+        // 패드 악기 클릭 및 터치 인터랙션
+        document.querySelectorAll('.pad').forEach(pad => {
+            pad.addEventListener('mousedown', (e) => {
+                const freq = parseFloat(e.target.dataset.note);
+                playNote(freq);
+                e.target.classList.add('active');
+            });
+            pad.addEventListener('mouseup', (e) => e.target.classList.remove('active'));
+            pad.addEventListener('mouseleave', (e) => e.target.classList.remove('active'));
+        });
+
+        // 컨트롤러 변경 이벤트 실시간 바인딩
+        document.getElementById('vol-control').addEventListener('input', (e) => {
+            if(masterGain) masterGain.gain.setValueAtTime(e.target.value, audioCtx.currentTime);
+        });
+        document.getElementById('filter-control').addEventListener('input', (e) => {
+            if(biquadFilter) biquadFilter.frequency.setValueAtTime(e.target.value, audioCtx.currentTime);
+        });
+
+        // 렌더링 루프 가동
+        setInterval(drawMatrix, 30);
+    </script>
+</body>
+</html>
